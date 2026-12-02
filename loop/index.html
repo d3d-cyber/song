@@ -61,6 +61,7 @@
         <div id="np-author" class="np-author"></div>
       </div>
       <div class="np-badges">
+        <span id="badge-ad" class="badge badge-ad" hidden></span>
         <span id="badge-loop" class="badge" hidden></span>
         <span id="badge-speed" class="badge" hidden></span>
         <button id="btn-share" class="btn btn-ghost btn-sm" title="Copy a link that restores this song + loop points">🔗 copy link</button>
@@ -126,9 +127,15 @@
       <div class="sv-row">
         <span class="sv-label">Speed</span>
         <button id="btn-speed-down" class="btn btn-sm" title="Slower (Ctrl+J)">−</button>
+        <input id="speed-slider" type="range" min="0" max="16" step="1" value="6" aria-label="Playback speed">
         <output id="speed-val" class="sv-val">1×</output>
         <button id="btn-speed-up" class="btn btn-sm" title="Faster (Ctrl+U)">+</button>
         <button id="btn-speed-reset" class="btn btn-sm btn-ghost" title="Reset to 1×">1×</button>
+      </div>
+      <div class="sv-row">
+        <span class="sv-label">Pitch</span>
+        <output id="pitch-val" class="sv-val" title="Tape/vinyl-style pitch: follows speed">±0 st</output>
+        <span class="pitch-note">pitch follows speed (0.5× = −12 st) — true key-shift isn't possible on YouTube embeds</span>
       </div>
       <div class="sv-row">
         <span class="sv-label">Volume</span>
@@ -233,6 +240,8 @@
     <ul class="help-notes">
       <li>Paste any YouTube link — <code>watch?v=</code>, <code>youtu.be/</code>, <code>shorts/</code>, even <code>looptube.io</code> links.</li>
       <li>Loops, speed and volume are remembered <b>per song</b> and restored next time.</li>
+      <li><b>Pitch</b> is tape-style: it follows speed (0.5× = −12 semitones, 2× = +12). True key-shift isn't possible with YouTube embeds — for local audio files use the main player (±8 st, pitch-preserved).</li>
+      <li><b>Ads</b> are injected by YouTube inside its official embed (looptube.io shows them too). Detected ads are <b>auto-muted</b> and sound restores after. For a fully ad-free embed use an ad-blocker (uBlock Origin) or sign in to YouTube with Premium in this browser.</li>
       <li>“copy link” gives you a URL that reopens the exact song + loop range.</li>
       <li>Everything is stored locally in your browser — no account, no server.</li>
     </ul>

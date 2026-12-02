@@ -96,7 +96,7 @@ const K = {
 };
 
 /* ---------- state ---------- */
-const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const SPEEDS = [0.25, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2];
 const state = {
   queue: LS.get(K.queue, []),          // [{id,title,author}]
   qi: LS.get(K.queue + '.i', -1),
@@ -112,7 +112,11 @@ const state = {
   bgAudio: null,
   bgResumes: 0,
   sleepAt: 0,
-  seeking: false
+  seeking: false,
+  maxDur: 0,                           // longest duration seen for current video (ad detection)
+  adNow: false,
+  adWasUserMuted: false,
+  lastT: 0, lastD: 0
 };
 const prefs = Object.assign(
   { vol: 80, muted: false, speed: 1, shuffle: false, repeat: 'off', bg: true, audioMode: false },
@@ -133,6 +137,7 @@ const el = {
   btnBack: $('btn-back'), btnFwd: $('btn-fwd'), btnFs: $('btn-fs'),
   abControls: $('ab-controls'), abA: $('ab-a-val'), abB: $('ab-b-val'),
   speedVal: $('speed-val'), vol: $('vol'), volVal: $('vol-val'),
+  speedSlider: $('speed-slider'), pitchVal: $('pitch-val'), badgeAd: $('badge-ad'),
   btnMute: $('btn-mute'),
   sleepMin: $('sleep-min'), sleepLeft: $('sleep-left'), chkBg: $('chk-bg'),
   qInput: $('q-input'), qList: $('q-list'), qCount: $('q-count'),
@@ -284,10 +289,21 @@ function createPlayer() {
     events: {
       onReady: onPlayerReady,
       onStateChange: onPlayerState,
+      onPlaybackRateChange: onRateChange,
       onError: onPlayerError
     }
   });
 }
+
+function onRateChange(e) {
+  const r = e && e.data;
+  if (!r || Math.abs(r - state.speed) < 0.01) { if (r) state.speed = r; return; }
+  state.speed = r;                    // YouTube rounded to a supported rate — sync honestly
+  el.speedVal.textContent = fmtRate(r);
+  syncSpeedSlider();
+  updatePitch();
+}
+function fmtRate(r) { return String(+(+r).toFixed(2)) + '×'; }
 
 function onPlayerReady() {
   apiReady = true;
@@ -322,29 +338,50 @@ function onPlayerError(e) {
   if (state.queue.length > 1) setTimeout(() => nextTrack(), 2500);  // skip broken track
 }
 
-/* ---------- main tick: AB loop + progress + watchdog ---------- */
+/* ---------- main tick: ad guard + AB loop + progress + watchdog ---------- */
 function tick() {
   if (!apiReady || !state.currentId) return;
   let t = 0, d = 0;
   try { t = player.getCurrentTime() || 0; d = player.getDuration() || 0; } catch (e) { return; }
 
-  if (state.loopMode === 'ab' && state.a != null && state.b != null && d > 0) {
-    if (t >= state.b - 0.05) {
-      try { player.seekTo(state.a + Math.max(0, t - state.b), true); } catch (e) {}
-    } else if (t < state.a - 1) {
-      try { player.seekTo(state.a, true); } catch (e) {}
+  // --- ad detection: YouTube swaps in a much shorter stream while an ad plays ---
+  if (d > 0 && d >= 30 && d < 4 * 3600) state.maxDur = Math.max(state.maxDur, d);
+  const adNow = d > 0 && state.maxDur > 0 && d < state.maxDur - 3;
+  if (adNow !== state.adNow) {
+    state.adNow = adNow;
+    if (adNow) {
+      state.adWasUserMuted = prefs.muted;
+      if (!prefs.muted) { try { player.mute(); } catch (e) {} }
+      el.badgeAd.hidden = false;
+      el.badgeAd.textContent = '📺 ad — muted, sound resumes after';
+      toast('📺 Ad detected — muted. Sound comes back automatically.', 3500);
+    } else {
+      if (state.adWasUserMuted === false) { try { player.unMute(); } catch (e) {} }
+      el.badgeAd.hidden = true;
+      toast('Ad finished — sound back on ✓', 1800);
+    }
+  }
+
+  if (!state.adNow) {
+    if (state.loopMode === 'ab' && state.a != null && state.b != null && d > 0) {
+      if (t >= state.b - 0.05) {
+        try { player.seekTo(state.a + Math.max(0, t - state.b), true); } catch (e) {}
+      } else if (t < state.a - 1) {
+        try { player.seekTo(state.a, true); } catch (e) {}
+      }
     }
   }
 
   bgWatchdog();
   msPosition(t, d);
 
-  if (!state.seeking && d > 0) {
-    el.seekFill.style.width = (clamp(t / d, 0, 1) * 100) + '%';
-    el.seekMarker.style.left = (clamp(t / d, 0, 1) * 100) + '%';
+  if (!state.adNow) { state.lastT = t; state.lastD = d; }   // freeze display on video time during ads
+  if (!state.seeking && state.lastD > 0) {
+    el.seekFill.style.width = (clamp(state.lastT / state.lastD, 0, 1) * 100) + '%';
+    el.seekMarker.style.left = (clamp(state.lastT / state.lastD, 0, 1) * 100) + '%';
   }
-  el.tCur.textContent = fmt(t);
-  el.tDur.textContent = d > 0 ? fmt(d) : '–:––';
+  el.tCur.textContent = fmt(state.lastT);
+  el.tDur.textContent = state.lastD > 0 ? fmt(state.lastD) : '–:––';
 
   if (state.sleepAt && Date.now() >= state.sleepAt) {
     actionPause();
@@ -365,6 +402,8 @@ function loadTrack(id, { autoplay = false } = {}) {
   if (!apiReady) { bootParams.v = id; return; }
   state.currentId = id;
   el.idleHint.style.display = 'none';
+  state.maxDur = 0; state.adNow = false; state.lastT = 0; state.lastD = 0;
+  el.badgeAd.hidden = true;
 
   // restore this song's saved loop + speed
   const p = presetOf(id);
@@ -520,16 +559,47 @@ const savePresetSoon = debounce(() => {
   renderLoops();
 }, 500);
 
-/* ---------- speed / volume ---------- */
+/* ---------- speed / pitch / volume ---------- */
+const pitchOf = s => 12 * Math.log2(s);
+function fmtSt(st) {
+  const r = Math.round(st * 10) / 10;
+  if (r === 0) return '±0 st';
+  return (r > 0 ? '+' : '−') + Math.abs(r).toFixed(1) + ' st';
+}
+function syncSpeedSlider() {
+  let i = SPEEDS.indexOf(state.speed);
+  if (i < 0) i = SPEEDS.reduce((best, s, idx) => Math.abs(s - state.speed) < Math.abs(SPEEDS[best] - state.speed) ? idx : best, 0);
+  el.speedSlider.value = i;
+}
+function updatePitch() {
+  el.pitchVal.textContent = fmtSt(pitchOf(state.speed));
+  el.pitchVal.title = 'Tape/vinyl-style: playing at ' + state.speed + '× shifts pitch by ' + fmtSt(pitchOf(state.speed))
+    + ' — true key-shift is not possible on YouTube embeds';
+}
 function applySpeed() {
   try { player.setPlaybackRate(state.speed); } catch (e) {}
-  el.speedVal.textContent = (state.speed + '×').replace('.00', '');
+  // honest readback — some videos round unsupported rates to a standard one
+  setTimeout(() => {
+    try {
+      const actual = player.getPlaybackRate ? player.getPlaybackRate() : null;
+      if (actual && Math.abs(actual - state.speed) > 0.01) {
+        state.speed = actual;
+        el.speedVal.textContent = fmtRate(actual);
+        syncSpeedSlider(); updatePitch();
+        LS.set(K.prefs, prefs); prefs.speed = actual;
+        toast('YouTube only allows ' + fmtRate(actual) + ' for this embed — speed adjusted');
+      }
+    } catch (e) {}
+  }, 400);
+  el.speedVal.textContent = fmtRate(state.speed);
+  syncSpeedSlider();
+  updatePitch();
   prefs.speed = state.speed; LS.set(K.prefs, prefs);
   updateBadges();
 }
 function speedStep(dir) {
   let i = SPEEDS.indexOf(state.speed);
-  if (i < 0) i = SPEEDS.findIndex(s => s > state.speed) - (dir < 0 ? 0 : 1);
+  if (i < 0) i = SPEEDS.reduce((best, s, idx) => Math.abs(s - state.speed) < Math.abs(SPEEDS[best] - state.speed) ? idx : best, 0);
   i = clamp(i + dir, 0, SPEEDS.length - 1);
   state.speed = SPEEDS[i];
   applySpeed(); savePresetSoon(); updateShareUrl();
@@ -841,6 +911,10 @@ el.btnFs.addEventListener('click', toggleFullscreen);
 
 $('btn-speed-down').addEventListener('click', () => speedStep(-1));
 $('btn-speed-up').addEventListener('click', () => speedStep(1));
+el.speedSlider.addEventListener('input', () => {
+  const r = SPEEDS[+el.speedSlider.value];
+  if (r && Math.abs(r - state.speed) > 0.001) { state.speed = r; applySpeed(); savePresetSoon(); updateShareUrl(); }
+});
 $('btn-speed-reset').addEventListener('click', () => { state.speed = 1; applySpeed(); savePresetSoon(); updateShareUrl(); });
 el.vol.addEventListener('input', () => setVol(+el.vol.value));
 el.btnMute.addEventListener('click', () => { prefs.muted = !prefs.muted; applyVolume(); LS.set(K.prefs, prefs); });
@@ -967,8 +1041,12 @@ const bootParams = (() => {
 })();
 
 function applyBootParams() {
-  if (bootParams.sp && SPEEDS.includes(bootParams.sp)) state.speed = bootParams.sp;
-  else state.speed = prefs.speed || 1;
+  if (bootParams.sp) {
+    state.speed = SPEEDS.includes(bootParams.sp)
+      ? bootParams.sp
+      : SPEEDS.reduce((a, b) => Math.abs(b - bootParams.sp) < Math.abs(a - bootParams.sp) ? b : a);
+  } else state.speed = prefs.speed || 1;
+  if (!SPEEDS.includes(state.speed)) state.speed = SPEEDS.reduce((a, b) => Math.abs(b - state.speed) < Math.abs(a - state.speed) ? b : a);
   state.shuffle = !!prefs.shuffle; state.repeat = prefs.repeat || 'off';
   el.btnShuffle.classList.toggle('active', state.shuffle);
   if (state.repeat !== 'off') { el.btnRepeat.textContent = '🔁 repeat: ' + (state.repeat === 'all' ? 'queue' : 'one'); el.btnRepeat.classList.add('active'); }
@@ -988,7 +1066,7 @@ function applyBootParams() {
 
 applyBootParams();
 applySpeedInit();
-function applySpeedInit() { el.speedVal.textContent = state.speed + '×'; updateBadges(); }
+function applySpeedInit() { el.speedVal.textContent = fmtRate(state.speed); syncSpeedSlider(); updatePitch(); updateBadges(); }
 msBind();
 renderQueue(); renderLoops(); loadNotesUI();
 if (state.queue.length && state.qi < 0) state.qi = 0;

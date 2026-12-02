@@ -118,6 +118,7 @@ body.audio-mode .tap-overlay { pointer-events: none; }
   font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
   background: rgba(108,123,255,.15); border: 1px solid rgba(108,123,255,.4); color: #aab3ff;
 }
+.badge-ad { background: rgba(255,180,84,.14); border-color: rgba(255,180,84,.45); color: var(--warn); }
 
 /* ---------- seek bar ---------- */
 .seekbar { margin-top: 10px; touch-action: none; }
@@ -192,6 +193,7 @@ body.audio-mode .tap-overlay { pointer-events: none; }
 .sv-row + .sv-row { border-top: 1px dashed var(--line); }
 .sv-label { width: 58px; color: var(--dim); font-size: 13px; font-weight: 700; }
 .sv-val { min-width: 52px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pitch-note { color: var(--dim); font-size: 11.5px; flex: 1; min-width: 120px; }
 input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 select {
   background: var(--bg3); color: var(--text); border: 1px solid var(--line);
