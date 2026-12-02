@@ -194,6 +194,13 @@ body.audio-mode .tap-overlay { pointer-events: none; }
 .sv-label { width: 58px; color: var(--dim); font-size: 13px; font-weight: 700; }
 .sv-val { min-width: 52px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .pitch-note { color: var(--dim); font-size: 11.5px; flex: 1; min-width: 120px; }
+.off-storage { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 13px; color: var(--dim); flex-wrap: wrap; }
+.ep-row { display: flex; gap: 6px; margin: 4px 0; }
+.ep-row input {
+  flex: 1; min-width: 0; padding: 7px 10px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg3); color: var(--text); font-size: 13px;
+}
+.off-endpoint { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
 input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 80px; }
 select {
   background: var(--bg3); color: var(--text); border: 1px solid var(--line);

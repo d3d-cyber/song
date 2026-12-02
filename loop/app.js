@@ -116,7 +116,8 @@ const state = {
   maxDur: 0,                           // longest duration seen for current video (ad detection)
   adNow: false,
   adWasUserMuted: false,
-  lastT: 0, lastD: 0
+  lastT: 0, lastD: 0,
+  offlineActive: false                 // true → play phone-stored audio instead of the YT iframe
 };
 const prefs = Object.assign(
   { vol: 80, muted: false, speed: 1, shuffle: false, repeat: 'off', bg: true, audioMode: false },
@@ -139,6 +140,11 @@ const el = {
   speedVal: $('speed-val'), vol: $('vol'), volVal: $('vol-val'),
   speedSlider: $('speed-slider'), pitchVal: $('pitch-val'), badgeAd: $('badge-ad'),
   btnMute: $('btn-mute'),
+  btnOffline: $('btn-offline'), offCount: $('off-count'), offList: $('off-list'),
+  offInput: $('off-input'), offStatus: $('off-status'), btnOffDownload: $('btn-off-download'),
+  btnOffPersist: $('btn-off-persist'), btnOffRefresh: $('btn-off-refresh'),
+  offStorageLine: $('off-storage-line'), offEndpointInput: $('off-endpoint-input'),
+  btnOffEndpoint: $('btn-off-endpoint'), offEndpointHint: $('off-endpoint-hint'),
   sleepMin: $('sleep-min'), sleepLeft: $('sleep-left'), chkBg: $('chk-bg'),
   qInput: $('q-input'), qList: $('q-list'), qCount: $('q-count'),
   btnShuffle: $('btn-shuffle'), btnRepeat: $('btn-repeat'),
@@ -210,7 +216,7 @@ function bgWatchdog() {
   if (!state.currentId) return;
   if (state.bgResumes > 80) return;               // give up after ~20s of fighting
   state.bgResumes++;
-  try { player.playVideo(); } catch (e) {}
+  eng().play();
 }
 const bgKick = () => {                            // staggered kicks on hide/lock
   if (!prefs.bg || !state.expectPlaying) return;
@@ -259,6 +265,91 @@ function msPosition(t, d) {
   if (now - lastPosSync < 3000) return;
   lastPosSync = now;
   try { ms.setPositionState({ duration: d, playbackRate: state.speed, position: clamp(t, 0, d) }); } catch (e) {}
+}
+
+/* ============================================================
+   PLAYBACK ENGINES — yt iframe (stream) vs <audio> (phone-stored)
+   ============================================================ */
+const ytEng = {
+  name: 'yt', supportsAds: true,
+  cue(id) { try { player.cueVideoById(id); } catch (e) {} },
+  load(id) { try { player.loadVideoById(id); } catch (e) {} },
+  play() { try { player.playVideo(); } catch (e) {} },
+  pause() { try { player.pauseVideo(); } catch (e) {} },
+  seek(t) { try { player.seekTo(t, true); } catch (e) {} },
+  rate(r) { try { player.setPlaybackRate(r); } catch (e) {} },
+  vol() { try { player.setVolume(prefs.vol); if (prefs.muted) player.mute(); else player.unMute(); } catch (e) {} },
+  time() { try { return player.getCurrentTime() || 0; } catch (e) { return 0; } },
+  dur() { try { return player.getDuration() || 0; } catch (e) { return 0; } }
+};
+
+const auEng = {
+  name: 'audio', supportsAds: false, el: null,
+  ensure() {
+    if (this.el) return;
+    const a = new Audio();
+    a.preload = 'auto';
+    a.addEventListener('play', () => { state.playerState = YT.PlayerState.PLAYING; updatePlayBtn(); msState(); });
+    a.addEventListener('pause', () => { state.playerState = YT.PlayerState.PAUSED; updatePlayBtn(); msState(); });
+    a.addEventListener('ended', () => onEnded());
+    this.el = a;
+  },
+  async load(id, autoplay, at) {
+    const u = await Offline.url(id);
+    if (!u) return false;
+    this.ensure();
+    this.el.src = u;
+    try { this.el.preservesPitch = false; this.el.webkitPreservesPitch = false; } catch (e) {}
+    this.el.playbackRate = state.speed;
+    this.el.volume = prefs.vol / 100;
+    this.el.muted = !!prefs.muted;
+    if (at > 0) { try { this.el.currentTime = at; } catch (e) {} }
+    if (autoplay) { this.play(); setExpectPlaying(true); }
+    return true;
+  },
+  play() { this.ensure(); this.el.play().catch(() => {}); },
+  pause() { if (this.el) this.el.pause(); },
+  seek(t) { if (this.el) { try { this.el.currentTime = t; } catch (e) {} } },
+  rate(r) { if (this.el) this.el.playbackRate = r; },
+  vol() { if (this.el) { this.el.volume = prefs.vol / 100; this.el.muted = !!prefs.muted; } },
+  time() { return this.el ? (this.el.currentTime || 0) : 0; },
+  dur() { const d = this.el ? this.el.duration : 0; return isFinite(d) ? d : 0; }
+};
+
+function eng() { return state.offlineActive ? auEng : ytEng; }
+
+async function useOffline(on) {
+  const t = now();
+  const id = state.currentId;
+  if (on) {
+    if (!id || !Offline.meta(id)) { toast(id ? 'No offline copy of this song yet' : 'Load a song first'); return; }
+    state.offlineActive = true;
+    ytEng.pause();
+    const ok = await auEng.load(id, state.expectPlaying, t);
+    if (!ok) { state.offlineActive = false; toast('Offline copy unavailable'); updateOfflineBtn(); return; }
+    toast('🎧 Playing from phone storage — lock-screen ready', 3500);
+  } else {
+    state.offlineActive = false;
+    auEng.pause();
+    if (id && apiReady) {
+      ytEng.load(id);
+      try { player.seekTo(t, true); } catch (e) {}
+      if (state.expectPlaying) ytEng.play();
+    }
+    toast('Back to YouTube stream');
+  }
+  state.maxDur = 0; state.adNow = false; state.lastT = t; state.lastD = 0;
+  el.badgeAd.hidden = true;
+  updateOfflineBtn(); updatePlayBtn(); renderOfflineTab();
+}
+
+function updateOfflineBtn() {
+  const id = state.currentId;
+  if (!id) { el.btnOffline.textContent = '⬇ offline'; return; }
+  const j = Offline.jobs().get(id);
+  if (j && j.phase !== 'ready' && j.phase !== 'error') { el.btnOffline.textContent = '⬇ ' + (j.percent || 0) + '%'; return; }
+  if (state.offlineActive) { el.btnOffline.textContent = '📶 stream'; return; }
+  el.btnOffline.textContent = Offline.meta(id) ? '🎧 offline ✓' : '⬇ offline';
 }
 
 /* ============================================================
@@ -315,6 +406,9 @@ function onPlayerReady() {
     loadTrack(bootId, { autoplay: false });
   }
   setInterval(tick, 250);
+  const renderOffSoon = debounce(renderOfflineTab, 700);
+  Offline.onChange(() => renderOffSoon());
+  Offline.init().then(() => renderOfflineTab());
 }
 
 function onPlayerState(e) {
@@ -340,34 +434,38 @@ function onPlayerError(e) {
 
 /* ---------- main tick: ad guard + AB loop + progress + watchdog ---------- */
 function tick() {
-  if (!apiReady || !state.currentId) return;
+  if (!state.currentId) return;
+  const E = eng();
+  if (!state.offlineActive && !apiReady) return;
   let t = 0, d = 0;
-  try { t = player.getCurrentTime() || 0; d = player.getDuration() || 0; } catch (e) { return; }
+  try { t = E.time(); d = E.dur(); } catch (e) { return; }
 
   // --- ad detection: YouTube swaps in a much shorter stream while an ad plays ---
-  if (d > 0 && d >= 30 && d < 4 * 3600) state.maxDur = Math.max(state.maxDur, d);
-  const adNow = d > 0 && state.maxDur > 0 && d < state.maxDur - 3;
-  if (adNow !== state.adNow) {
-    state.adNow = adNow;
-    if (adNow) {
-      state.adWasUserMuted = prefs.muted;
-      if (!prefs.muted) { try { player.mute(); } catch (e) {} }
-      el.badgeAd.hidden = false;
-      el.badgeAd.textContent = '📺 ad — muted, sound resumes after';
-      toast('📺 Ad detected — muted. Sound comes back automatically.', 3500);
-    } else {
-      if (state.adWasUserMuted === false) { try { player.unMute(); } catch (e) {} }
-      el.badgeAd.hidden = true;
-      toast('Ad finished — sound back on ✓', 1800);
+  if (E.supportsAds) {
+    if (d > 0 && d >= 30 && d < 4 * 3600) state.maxDur = Math.max(state.maxDur, d);
+    const adNow = d > 0 && state.maxDur > 0 && d < state.maxDur - 3;
+    if (adNow !== state.adNow) {
+      state.adNow = adNow;
+      if (adNow) {
+        state.adWasUserMuted = prefs.muted;
+        if (!prefs.muted) { try { player.mute(); } catch (e) {} }
+        el.badgeAd.hidden = false;
+        el.badgeAd.textContent = '📺 ad — muted, sound resumes after';
+        toast('📺 Ad detected — muted. Sound comes back automatically.', 3500);
+      } else {
+        if (state.adWasUserMuted === false) { try { player.unMute(); } catch (e) {} }
+        el.badgeAd.hidden = true;
+        toast('Ad finished — sound back on ✓', 1800);
+      }
     }
   }
 
   if (!state.adNow) {
     if (state.loopMode === 'ab' && state.a != null && state.b != null && d > 0) {
       if (t >= state.b - 0.05) {
-        try { player.seekTo(state.a + Math.max(0, t - state.b), true); } catch (e) {}
+        E.seek(state.a + Math.max(0, t - state.b));
       } else if (t < state.a - 1) {
-        try { player.seekTo(state.a, true); } catch (e) {}
+        E.seek(state.a);
       }
     }
   }
@@ -399,7 +497,8 @@ function tick() {
 function presetOf(id) { return LS.get(K.preset(id), null); }
 
 function loadTrack(id, { autoplay = false } = {}) {
-  if (!apiReady) { bootParams.v = id; return; }
+  const offline = state.offlineActive && !!Offline.meta(id);
+  if (!offline && !apiReady) { bootParams.v = id; return; }
   state.currentId = id;
   el.idleHint.style.display = 'none';
   state.maxDur = 0; state.adNow = false; state.lastT = 0; state.lastD = 0;
@@ -426,12 +525,16 @@ function loadTrack(id, { autoplay = false } = {}) {
   }
 
   try {
-    if (autoplay) { player.loadVideoById(id); setExpectPlaying(true); }
+    if (offline) {
+      auEng.load(id, autoplay, 0).then(ok => {
+        if (!ok) { state.offlineActive = false; toast('Offline copy unavailable — streaming'); loadTrack(id, { autoplay }); }
+        updateOfflineBtn();
+      });
+    } else if (autoplay) { player.loadVideoById(id); setExpectPlaying(true); }
     else player.cueVideoById(id);
   } catch (e) {}
 
-  applySpeed(); applyVolume(); renderLoopUI(); renderQueue(); renderLoops(); loadNotesUI();
-  updateBadges(); updateShareUrl(); updatePlayBtn();
+  applySpeed(); applyVolume(); renderLoopUI(); renderQueue(); renderLoops(); loadNotesUI(); updateOfflineBtn(); updateBadges(); updateShareUrl(); updatePlayBtn();
   fetchMeta(id).then(m => {
     el.npTitle.textContent = m.title;
     el.npAuthor.textContent = m.author;
@@ -472,12 +575,12 @@ function prevTrack() {
 
 function onEnded() {
   if (state.loopMode === 'whole' || state.loopMode === 'ab') {
-    try { player.seekTo(state.loopMode === 'ab' && state.a != null ? state.a : 0, true); player.playVideo(); } catch (e) {}
+    try { eng().seek(state.loopMode === 'ab' && state.a != null ? state.a : 0); eng().play(); } catch (e) {}
     setExpectPlaying(true);
     return;
   }
   if (state.repeat === 'one') {
-    try { player.seekTo(0, true); player.playVideo(); } catch (e) {}
+    try { eng().seek(0); eng().play(); } catch (e) {}
     setExpectPlaying(true);
     return;
   }
@@ -488,11 +591,11 @@ function onEnded() {
 /* ---------- transport actions ---------- */
 function actionPlay() {
   if (!state.currentId) return;
-  try { player.playVideo(); } catch (e) {}
+  eng().play();
   setExpectPlaying(true); msState();
 }
 function actionPause() {
-  try { player.pauseVideo(); } catch (e) {}
+  eng().pause();
   setExpectPlaying(false); msState();
 }
 function togglePlay() {
@@ -502,14 +605,13 @@ function togglePlay() {
 }
 function seekBy(dt) {
   if (!state.currentId) return;
-  let t = 0; try { t = (player.getCurrentTime() || 0) + dt; } catch (e) {}
-  doSeek(t);
+  doSeek(now() + dt);
 }
 function doSeek(t) {
-  let d = 0; try { d = player.getDuration() || 0; } catch (e) {}
+  let d = 0; try { d = eng().dur(); } catch (e) {}
   if (d > 0) t = clamp(t, 0, d - 0.2);
   if (state.loopMode === 'ab' && state.a != null && state.b != null) t = clamp(t, state.a, Math.max(state.a, state.b - 0.2));
-  try { player.seekTo(t, true); } catch (e) {}
+  eng().seek(t);
 }
 
 /* ---------- loop mode / A-B ---------- */
@@ -551,7 +653,7 @@ function nudge(which, dt) {
   }
   renderLoopUI(); savePresetSoon();
 }
-function now() { try { return player ? (player.getCurrentTime() || 0) : 0; } catch (e) { return 0; } }
+function now() { try { return eng().time(); } catch (e) { return 0; } }
 
 const savePresetSoon = debounce(() => {
   if (!state.currentId) return;
@@ -577,9 +679,9 @@ function updatePitch() {
     + ' — true key-shift is not possible on YouTube embeds';
 }
 function applySpeed() {
-  try { player.setPlaybackRate(state.speed); } catch (e) {}
-  // honest readback — some videos round unsupported rates to a standard one
-  setTimeout(() => {
+  eng().rate(state.speed);
+  // honest readback — some videos round unsupported rates to a standard one (YT engine only)
+  if (!state.offlineActive) setTimeout(() => {
     try {
       const actual = player.getPlaybackRate ? player.getPlaybackRate() : null;
       if (actual && Math.abs(actual - state.speed) > 0.01) {
@@ -605,10 +707,7 @@ function speedStep(dir) {
   applySpeed(); savePresetSoon(); updateShareUrl();
 }
 function applyVolume() {
-  try {
-    player.setVolume(prefs.vol);
-    if (prefs.muted) player.mute(); else player.unMute();
-  } catch (e) {}
+  eng().vol();
   el.vol.value = prefs.vol; el.volVal.textContent = prefs.vol;
   el.btnMute.textContent = prefs.muted ? '🔇' : '🔊';
 }
@@ -657,7 +756,7 @@ function renderLoopUI() {
   el.abControls.hidden = state.loopMode !== 'ab';
   el.abA.textContent = state.a != null ? fmt(state.a) : '–';
   el.abB.textContent = state.b != null ? fmt(state.b) : '–';
-  const d = (() => { try { return player ? (player.getDuration() || 0) : 0; } catch (e) { return 0; } })();
+  const d = (() => { try { return eng().dur(); } catch (e) { return 0; } })();
   const showA = state.a != null && d > 0, showB = state.b != null && d > 0;
   el.abMarkA.hidden = !showA; el.abMarkB.hidden = !showB;
   if (showA) el.abMarkA.style.left = (state.a / d * 100) + '%';
@@ -825,7 +924,7 @@ function importData(file) {
 function seekFromEvent(e) {
   const rect = el.seekbar.querySelector('.seek-track').getBoundingClientRect();
   const frac = clamp((e.clientX - rect.left) / rect.width, 0, 1);
-  let d = 0; try { d = player.getDuration() || 0; } catch (er) {}
+  let d = 0; try { d = eng().dur(); } catch (er) {}
   el.seekFill.style.width = (frac * 100) + '%';
   el.seekMarker.style.left = (frac * 100) + '%';
   if (d > 0) el.tCur.textContent = fmt(frac * d);
@@ -1067,6 +1166,101 @@ function applyBootParams() {
 applyBootParams();
 applySpeedInit();
 function applySpeedInit() { el.speedVal.textContent = fmtRate(state.speed); syncSpeedSlider(); updatePitch(); updateBadges(); }
+/* ---------- offline / phone storage ---------- */
+function fmtMB(n) { return (n / 1048576).toFixed(1) + ' MB'; }
+
+function renderOfflineTab() {
+  const items = Offline.list();
+  el.offCount.textContent = items.length;
+  el.offList.innerHTML = '';
+  if (!items.length) {
+    el.offList.innerHTML = '<li class="q-empty">Nothing saved yet — tap ⬇ offline on a song, or paste links above.</li>';
+  } else {
+    items.forEach(m => {
+      const li = document.createElement('li');
+      li.className = 'q-item' + (m.id === state.currentId && state.offlineActive ? ' current' : '');
+      const img = document.createElement('img');
+      img.src = `https://i.ytimg.com/vi/${m.id}/mqdefault.jpg`; img.alt = ''; img.loading = 'lazy';
+      const metaEl = document.createElement('div'); metaEl.className = 'q-meta';
+      const t = document.createElement('div'); t.className = 'q-title'; t.textContent = m.title || m.id;
+      const s = document.createElement('div'); s.className = 'q-sub';
+      s.textContent = fmtMB(m.size || 0) + ' · saved ' + new Date(m.date).toLocaleDateString() + ' · via ' + (m.tier || '?');
+      metaEl.append(t, s);
+      const btns = document.createElement('div'); btns.className = 'q-btns';
+      const play = document.createElement('button'); play.className = 'btn'; play.textContent = '▶'; play.title = 'Play from phone storage';
+      play.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!state.queue.some(x => x.id === m.id)) { state.queue.push({ id: m.id, title: m.title || '', author: m.author || '' }); persistQueue(); }
+        state.offlineActive = true;
+        playIndex(state.queue.findIndex(x => x.id === m.id));
+      });
+      const del = document.createElement('button'); del.className = 'btn'; del.textContent = '✕'; del.title = 'Delete from phone';
+      del.addEventListener('click', e => { e.stopPropagation(); Offline.del(m.id).then(renderOfflineTab); toast('Removed from phone'); });
+      btns.append(play, del);
+      li.append(img, metaEl, btns);
+      li.addEventListener('click', () => { play.click(); });
+      el.offList.appendChild(li);
+    });
+  }
+  Offline.usage().then(u => {
+    el.offStorageLine.textContent = `storage (${Offline.mode()}): ${fmtMB(u.usage)} used` + (u.quota ? ` · ${fmtMB(u.quota)} quota` : '');
+  });
+  const running = [...Offline.jobs().values()].filter(j => j.phase === 'resolving').length;
+  el.offStatus.textContent = running ? '⬇ ' + running + ' download' + (running > 1 ? 's' : '') + ' running…' : '';
+}
+
+el.btnOffline.addEventListener('click', () => {
+  const id = state.currentId;
+  if (!id) return toast('Load a song first');
+  if (state.offlineActive) return useOffline(false);
+  if (Offline.meta(id)) return useOffline(true);
+  const j = Offline.jobs().get(id);
+  if (j && j.phase !== 'error') return toast('Download already ' + j.phase + ' (' + (j.percent || 0) + '%)');
+  toast('⬇ Downloading to phone…');
+  Offline.save(id, job => {
+    if (state.currentId === id) updateOfflineBtn();
+    renderOfflineTab();
+    if (job.phase === 'ready') {
+      toast('✅ Saved to phone — will keep playing on lock screen', 4000);
+      if (state.currentId === id && state.expectPlaying) useOffline(true);
+    }
+    if (job.phase === 'error') toast('⚠️ ' + job.error, 6000);
+  });
+});
+
+el.btnOffDownload.addEventListener('click', async () => {
+  const ids = extractVideoIds(el.offInput.value);
+  if (!ids.length) return toast('No YouTube links found');
+  el.offInput.value = '';
+  await Offline.init();
+  for (const id of ids) {
+    await new Promise(resolve => {
+      Offline.save(id, job => { if (job.phase !== 'resolving' && job.phase !== 'working') resolve(); else renderOfflineTab(); });
+    });
+  }
+  renderOfflineTab();
+  toast('⬇ Saved ' + ids.length + ' song' + (ids.length > 1 ? 's' : '') + ' to phone');
+});
+
+el.btnOffPersist.addEventListener('click', async () => {
+  const ok = await Offline.requestPersist();
+  toast(ok ? '📌 Browser will keep your saved songs' : 'Browser declined persistent storage (files may be evicted under pressure)');
+});
+el.btnOffRefresh.addEventListener('click', renderOfflineTab);
+
+el.offEndpointInput.value = LS.get('lt.extractor', '');
+function refreshEndpointHint() {
+  const ep = Offline.endpoint();
+  el.offEndpointHint.textContent = 'active resolver: ' + (ep.base || '(none)');
+}
+el.btnOffEndpoint.addEventListener('click', () => {
+  const v = el.offEndpointInput.value.trim().replace(/\/+$/, '');
+  LS.set('lt.extractor', v);
+  refreshEndpointHint();
+  toast(v ? 'Resolver saved: ' + v : 'Resolver cleared — public instances only');
+});
+refreshEndpointHint();
+
 msBind();
 renderQueue(); renderLoops(); loadNotesUI();
 if (state.queue.length && state.qi < 0) state.qi = 0;

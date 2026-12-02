@@ -64,6 +64,7 @@
         <span id="badge-ad" class="badge badge-ad" hidden></span>
         <span id="badge-loop" class="badge" hidden></span>
         <span id="badge-speed" class="badge" hidden></span>
+        <button id="btn-offline" class="btn btn-ghost btn-sm" title="Save audio to this phone — keeps playing when screen is locked">⬇ offline</button>
         <button id="btn-share" class="btn btn-ghost btn-sm" title="Copy a link that restores this song + loop points">🔗 copy link</button>
       </div>
     </div>
@@ -174,6 +175,7 @@
       <button class="tab-btn active" data-tab="queue" role="tab">Queue <span id="q-count" class="tab-count">0</span></button>
       <button class="tab-btn" data-tab="loops" role="tab">Saved loops</button>
       <button class="tab-btn" data-tab="notes" role="tab">Notes</button>
+      <button class="tab-btn" data-tab="off" role="tab">Offline <span id="off-count" class="tab-count">0</span></button>
     </div>
 
     <!-- QUEUE -->
@@ -211,6 +213,37 @@
         <span id="note-status" class="note-status"></span>
       </div>
       <textarea id="notes" rows="10" placeholder="e.g. 0:42 the drop is nice — loop 0:35–1:02&#10;2:10 guitar tab here…"></textarea>
+    </div>
+
+    <!-- OFFLINE -->
+    <div id="tab-off" class="tab-page">
+      <p class="hint">
+        📱 <b>Songs saved here live on this phone</b> (private browser storage) and keep playing
+        <b>while the screen is locked</b> — tap ⬇ offline on any song, or paste links below.
+      </p>
+      <div class="off-storage">
+        <span id="off-storage-line">storage: —</span>
+        <button id="btn-off-persist" class="btn btn-sm" title="Ask the browser to keep these files (don't auto-delete)">📌 keep files</button>
+        <button id="btn-off-refresh" class="btn btn-sm btn-ghost">refresh</button>
+      </div>
+      <textarea id="off-input" rows="2" placeholder="Paste YouTube links here to download them (one per line)"></textarea>
+      <div class="q-add-row">
+        <button id="btn-off-download" class="btn btn-accent">⬇ download to phone</button>
+        <span id="off-status" class="note-status"></span>
+      </div>
+      <ul id="off-list" class="q-list"></ul>
+      <div class="off-endpoint">
+        <label class="hint" for="off-endpoint-input">Resolver server (optional — used when public instances are blocked):</label>
+        <div class="ep-row">
+          <input id="off-endpoint-input" type="text" inputmode="url" placeholder="https://…trycloudflare.com">
+          <button id="btn-off-endpoint" class="btn btn-sm">save</button>
+        </div>
+        <p class="hint" id="off-endpoint-hint"></p>
+      </div>
+      <p class="hint">
+        No resolver? Try <a href="https://cobalt.tools" target="_blank" rel="noopener">cobalt.tools</a> — download the m4a,
+        then use any file manager to share it into this page's storage. Manual downloads always work.
+      </p>
     </div>
   </aside>
 </main>
@@ -251,6 +284,7 @@
 <div id="toast" class="toast" hidden></div>
 
 <script src="https://www.youtube.com/iframe_api" async></script>
+<script src="offline.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
