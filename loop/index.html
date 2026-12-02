@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LoopTube Music — loop any YouTube song</title>
+<meta name="description" content="Paste a YouTube link and loop the whole song or an A–B section forever. Queue, speed, notes, background playback.">
+<meta name="theme-color" content="#0b0d14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LoopTube">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-icon" aria-hidden="true">&#8734;</span>
+    <span class="brand-name">LoopTube <em>Music</em></span>
+  </div>
+  <form id="url-form" class="url-form" autocomplete="off">
+    <input id="url-input" type="text" inputmode="url"
+      placeholder="Paste a YouTube link / video ID (watch?v=…, youtu.be/…, shorts/…)"
+      aria-label="YouTube link">
+    <button type="submit" class="btn btn-accent">Load</button>
+  </form>
+  <div class="topbar-actions">
+    <button id="btn-audio-mode" class="btn btn-ghost" title="Audio mode (hide video) — headphones">🎧</button>
+    <button id="btn-help" class="btn btn-ghost" title="Keyboard shortcuts & help">?</button>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- ======================= PLAYER PANE ======================= -->
+  <section class="player-pane">
+
+    <div id="player-shell" class="player-shell">
+      <div class="video-box">
+        <div id="player"></div>
+        <img id="video-art" class="video-art" alt="" hidden>
+        <button id="tap-overlay" class="tap-overlay" aria-label="Play / pause"></button>
+        <div id="idle-hint" class="idle-hint">
+          <div class="idle-hint-card">
+            <div class="idle-logo">&#8734;</div>
+            <h2>Paste a YouTube link above</h2>
+            <p>Loop the whole song, or set <b>A</b> / <b>B</b> points to repeat your favourite part — forever.</p>
+            <p class="idle-tip">Tip: replace <code>youtube.com</code> with this page's address, or just paste the link.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="nowplaying">
+      <div class="np-text">
+        <div id="np-title" class="np-title">Nothing playing</div>
+        <div id="np-author" class="np-author"></div>
+      </div>
+      <div class="np-badges">
+        <span id="badge-loop" class="badge" hidden></span>
+        <span id="badge-speed" class="badge" hidden></span>
+        <button id="btn-share" class="btn btn-ghost btn-sm" title="Copy a link that restores this song + loop points">🔗 copy link</button>
+      </div>
+    </div>
+
+    <!-- seek bar with A–B region -->
+    <div id="seekbar" class="seekbar" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+      <div class="seek-track">
+        <div id="seek-ab" class="seek-ab" hidden></div>
+        <div id="seek-fill" class="seek-fill"></div>
+        <div id="seek-marker" class="seek-marker"></div>
+        <div id="ab-marker-a" class="ab-marker ab-marker-a" hidden>A</div>
+        <div id="ab-marker-b" class="ab-marker ab-marker-b" hidden>B</div>
+      </div>
+      <div class="times">
+        <span id="t-cur">0:00</span>
+        <span id="t-a" class="t-ab" hidden>A 0:00</span>
+        <span id="t-b" class="t-ab" hidden>B 0:00</span>
+        <span id="t-dur">0:00</span>
+      </div>
+    </div>
+
+    <!-- transport -->
+    <div class="transport">
+      <button id="btn-prev" class="btn btn-ctl" title="Previous (Shift+N)">⏮</button>
+      <button id="btn-back" class="btn btn-ctl" title="Back 10s (Ctrl+B / ←)">⟲<small>10</small></button>
+      <button id="btn-play" class="btn btn-play" title="Play / pause (Ctrl+P / Space)">▶</button>
+      <button id="btn-fwd" class="btn btn-ctl" title="Forward 10s (→)">⟳<small>10</small></button>
+      <button id="btn-next" class="btn btn-ctl" title="Next (N)">⏭</button>
+      <button id="btn-fs" class="btn btn-ctl" title="Fullscreen (F)">⛶</button>
+    </div>
+
+    <!-- loop controls -->
+    <div class="panel loop-panel">
+      <div class="seg" role="tablist" aria-label="Loop mode">
+        <button id="mode-off"   class="seg-btn" data-mode="off">Off</button>
+        <button id="mode-whole" class="seg-btn" data-mode="whole">&#8734; Whole song</button>
+        <button id="mode-ab"    class="seg-btn" data-mode="ab">A–B loop</button>
+      </div>
+      <div id="ab-controls" class="ab-controls" hidden>
+        <div class="ab-point">
+          <span class="ab-label">A</span>
+          <span id="ab-a-val" class="ab-val">–</span>
+          <button id="btn-set-a" class="btn btn-sm" title="Set A to current time (A)">set</button>
+          <button id="btn-a-minus" class="btn btn-sm" title="A −1s">−1s</button>
+          <button id="btn-a-plus" class="btn btn-sm" title="A +1s">+1s</button>
+        </div>
+        <div class="ab-point">
+          <span class="ab-label">B</span>
+          <span id="ab-b-val" class="ab-val">–</span>
+          <button id="btn-set-b" class="btn btn-sm" title="Set B to current time (B)">set</button>
+          <button id="btn-b-minus" class="btn btn-sm" title="B −1s">−1s</button>
+          <button id="btn-b-plus" class="btn btn-sm" title="B +1s">+1s</button>
+        </div>
+        <button id="btn-ab-clear" class="btn btn-sm btn-ghost" title="Clear A–B (X)">clear</button>
+      </div>
+      <p class="hint" id="loop-hint">Saved automatically for this video — reopen it anytime and the loop is restored.</p>
+    </div>
+
+    <!-- speed + volume -->
+    <div class="panel sv-panel">
+      <div class="sv-row">
+        <span class="sv-label">Speed</span>
+        <button id="btn-speed-down" class="btn btn-sm" title="Slower (Ctrl+J)">−</button>
+        <output id="speed-val" class="sv-val">1×</output>
+        <button id="btn-speed-up" class="btn btn-sm" title="Faster (Ctrl+U)">+</button>
+        <button id="btn-speed-reset" class="btn btn-sm btn-ghost" title="Reset to 1×">1×</button>
+      </div>
+      <div class="sv-row">
+        <span class="sv-label">Volume</span>
+        <button id="btn-mute" class="btn btn-sm" title="Mute (M)">🔊</button>
+        <input id="vol" type="range" min="0" max="100" value="80" aria-label="Volume">
+        <output id="vol-val" class="sv-val">80</output>
+      </div>
+      <div class="sv-row">
+        <span class="sv-label" title="Stop playing after a while">Sleep</span>
+        <select id="sleep-min" aria-label="Sleep timer minutes">
+          <option value="0">off</option>
+          <option value="5">5 min</option>
+          <option value="15">15 min</option>
+          <option value="30">30 min</option>
+          <option value="45">45 min</option>
+          <option value="60">60 min</option>
+          <option value="90">90 min</option>
+          <option value="x">custom…</option>
+        </select>
+        <span id="sleep-left" class="sv-val" hidden></span>
+        <span class="grow"></span>
+        <label class="chk"><input id="chk-bg" type="checkbox" checked> keep playing when screen locks</label>
+      </div>
+    </div>
+
+    <p class="bg-note" id="bg-note">
+      📱 <b>Lock-screen playback:</b> press play once, then lock — the song keeps going and you get
+      lock-screen play/pause &amp; next controls. On iPhone, add the page to your Home Screen
+      (Share → <i>Add to Home Screen</i>) for the most reliable background audio.
+    </p>
+  </section>
+
+  <!-- ======================= SIDE PANE ======================= -->
+  <aside class="side-pane">
+    <div class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="queue" role="tab">Queue <span id="q-count" class="tab-count">0</span></button>
+      <button class="tab-btn" data-tab="loops" role="tab">Saved loops</button>
+      <button class="tab-btn" data-tab="notes" role="tab">Notes</button>
+    </div>
+
+    <!-- QUEUE -->
+    <div id="tab-queue" class="tab-page active">
+      <div class="q-controls">
+        <button id="btn-shuffle" class="btn btn-sm" title="Shuffle (S)">🔀 shuffle</button>
+        <button id="btn-repeat" class="btn btn-sm" title="Repeat queue / one (R)">🔁 repeat: off</button>
+        <span class="grow"></span>
+        <button id="btn-q-clear" class="btn btn-sm btn-ghost">clear</button>
+      </div>
+      <textarea id="q-input" rows="3" placeholder="Paste one or many YouTube links (one per line) and press Add"></textarea>
+      <div class="q-add-row">
+        <button id="btn-q-add" class="btn btn-accent">+ Add to queue</button>
+        <button id="btn-q-play" class="btn">▶ play queue</button>
+      </div>
+      <ul id="q-list" class="q-list"></ul>
+    </div>
+
+    <!-- SAVED LOOPS -->
+    <div id="tab-loops" class="tab-page">
+      <p class="hint">Every loop you set is saved here automatically. Tap one to open it.</p>
+      <ul id="loop-list" class="loop-list"></ul>
+      <div class="data-row">
+        <button id="btn-export" class="btn btn-sm">⬇ export data</button>
+        <button id="btn-import" class="btn btn-sm">⬆ import</button>
+        <input id="file-import" type="file" accept="application/json" hidden>
+      </div>
+    </div>
+
+    <!-- NOTES -->
+    <div id="tab-notes" class="tab-page">
+      <p class="hint">Notes are saved per song. Use the timestamp button to jot the current moment.</p>
+      <div class="note-actions">
+        <button id="btn-note-ts" class="btn btn-sm">⏱ insert timestamp</button>
+        <span id="note-status" class="note-status"></span>
+      </div>
+      <textarea id="notes" rows="10" placeholder="e.g. 0:42 the drop is nice — loop 0:35–1:02&#10;2:10 guitar tab here…"></textarea>
+    </div>
+  </aside>
+</main>
+
+<!-- help modal -->
+<div id="help-modal" class="modal" hidden>
+  <div class="modal-card">
+    <button id="help-close" class="btn btn-ghost modal-x">✕</button>
+    <h2>⌨ Shortcuts</h2>
+    <table class="keys">
+      <tr><td><kbd>Space</kbd> / <kbd>Ctrl+P</kbd></td><td>play / pause</td></tr>
+      <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>seek −5s / +5s</td></tr>
+      <tr><td><kbd>Ctrl+B</kbd></td><td>back 10s</td></tr>
+      <tr><td><kbd>↑</kbd> / <kbd>↓</kbd></td><td>volume</td></tr>
+      <tr><td><kbd>M</kbd></td><td>mute</td></tr>
+      <tr><td><kbd>A</kbd></td><td>set loop point A</td></tr>
+      <tr><td><kbd>B</kbd></td><td>set loop point B</td></tr>
+      <tr><td><kbd>X</kbd></td><td>clear A–B loop</td></tr>
+      <tr><td><kbd>L</kbd> / <kbd>Ctrl+L</kbd></td><td>cycle loop mode</td></tr>
+      <tr><td><kbd>Ctrl+U</kbd> / <kbd>Ctrl+J</kbd></td><td>speed up / down</td></tr>
+      <tr><td><kbd>N</kbd> / <kbd>Shift+N</kbd></td><td>next / previous song</td></tr>
+      <tr><td><kbd>S</kbd></td><td>shuffle queue</td></tr>
+      <tr><td><kbd>R</kbd></td><td>repeat mode</td></tr>
+      <tr><td><kbd>F</kbd></td><td>fullscreen</td></tr>
+    </table>
+    <h2>📌 Notes</h2>
+    <ul class="help-notes">
+      <li>Paste any YouTube link — <code>watch?v=</code>, <code>youtu.be/</code>, <code>shorts/</code>, even <code>looptube.io</code> links.</li>
+      <li>Loops, speed and volume are remembered <b>per song</b> and restored next time.</li>
+      <li>“copy link” gives you a URL that reopens the exact song + loop range.</li>
+      <li>Everything is stored locally in your browser — no account, no server.</li>
+    </ul>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://www.youtube.com/iframe_api" async></script>
+<script src="app.js"></script>
+</body>
+</html>

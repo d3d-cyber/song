@@ -1,0 +1,14 @@
+{
+  "name": "LoopTube Music",
+  "short_name": "LoopTube",
+  "description": "Paste a YouTube link and loop the whole song or an A-B section forever. Queue, speed control, notes, background playback.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d14",
+  "theme_color": "#0b0d14",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
