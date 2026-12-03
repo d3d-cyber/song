@@ -238,6 +238,12 @@
           <input id="off-endpoint-input" type="text" inputmode="url" placeholder="https://…trycloudflare.com">
           <button id="btn-off-endpoint" class="btn btn-sm">save</button>
         </div>
+        <label class="hint" for="off-token-input">Resolver token (required for the server tier — ask the host, or run your own):</label>
+        <div class="ep-row">
+          <input id="off-token-input" type="password" autocomplete="off" placeholder="paste token here">
+          <button id="btn-off-token" class="btn btn-sm">save</button>
+          <button id="btn-off-token-clear" class="btn btn-sm btn-ghost" title="Forget the token stored in this browser">✕</button>
+        </div>
         <p class="hint" id="off-endpoint-hint"></p>
       </div>
       <p class="hint">

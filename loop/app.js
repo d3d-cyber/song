@@ -145,6 +145,7 @@ const el = {
   btnOffPersist: $('btn-off-persist'), btnOffRefresh: $('btn-off-refresh'),
   offStorageLine: $('off-storage-line'), offEndpointInput: $('off-endpoint-input'),
   btnOffEndpoint: $('btn-off-endpoint'), offEndpointHint: $('off-endpoint-hint'),
+  offTokenInput: $('off-token-input'), btnOffToken: $('btn-off-token'), btnOffTokenClear: $('btn-off-token-clear'),
   sleepMin: $('sleep-min'), sleepLeft: $('sleep-left'), chkBg: $('chk-bg'),
   qInput: $('q-input'), qList: $('q-list'), qCount: $('q-count'),
   btnShuffle: $('btn-shuffle'), btnRepeat: $('btn-repeat'),
@@ -1249,15 +1250,29 @@ el.btnOffPersist.addEventListener('click', async () => {
 el.btnOffRefresh.addEventListener('click', renderOfflineTab);
 
 el.offEndpointInput.value = LS.get('lt.extractor', '');
+el.offTokenInput.value = LS.get('lt.extractor.token', '');
 function refreshEndpointHint() {
   const ep = Offline.endpoint();
-  el.offEndpointHint.textContent = 'active resolver: ' + (ep.base || '(none)');
+  const st = ep.base ? (ep.token ? 'token ✓' : 'no token — public instances only') : '(none)';
+  el.offEndpointHint.textContent = 'active resolver: ' + (ep.base || '(none)') + ' · ' + st;
 }
 el.btnOffEndpoint.addEventListener('click', () => {
   const v = el.offEndpointInput.value.trim().replace(/\/+$/, '');
   LS.set('lt.extractor', v);
   refreshEndpointHint();
   toast(v ? 'Resolver saved: ' + v : 'Resolver cleared — public instances only');
+});
+el.btnOffToken.addEventListener('click', () => {
+  const v = el.offTokenInput.value.trim();
+  LS.set('lt.extractor.token', v);
+  refreshEndpointHint();
+  toast(v ? 'Token saved (stored only in this browser)' : 'Token cleared');
+});
+el.btnOffTokenClear.addEventListener('click', () => {
+  LS.set('lt.extractor.token', '');
+  el.offTokenInput.value = '';
+  refreshEndpointHint();
+  toast('Token removed from this browser');
 });
 refreshEndpointHint();
 

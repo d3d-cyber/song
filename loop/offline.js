@@ -16,7 +16,7 @@
 
 const Offline = (() => {
   const DEFAULT_ENDPOINT = 'https://writers-clinics-reliance-mounting.trycloudflare.com';
-  const TOKEN = 'wQmaaCNcpYIubw_e7-J8kMVqV7dY3wzy';
+  // NOTE: no token baked in — paste your resolver token in the Offline tab (stored only in this browser's localStorage)
   const META_PREFIX = 'lt.offline.';
 
   let dir = null;               // OPFS directory handle
@@ -34,7 +34,7 @@ const Offline = (() => {
 
   function endpoint() {
     const base = (LS.get('lt.extractor', '') || DEFAULT_ENDPOINT).replace(/\/+$/, '');
-    return { base, token: TOKEN };
+    return { base, token: LS.get('lt.extractor.token', '') || '' };
   }
 
   /* ---------- storage init ---------- */
@@ -123,24 +123,27 @@ const Offline = (() => {
   /* ---------- resolver tier 1: our server ---------- */
   async function serverSave(id, onPct) {
     const { base, token } = endpoint();
-    if (!base) throw new Error('no resolver URL configured');
-    const r = await fetch(`${base}/api/download?t=${token}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+    if (!base || !token) throw new Error('no resolver URL/token configured');
+    const H = { 'x-token': token, 'Content-Type': 'application/json' };   // token in header, never in URLs/logs
+    const r = await fetch(`${base}/api/download`, {
+      method: 'POST', headers: H,
       body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=' + id })
     });
+    if (r.status === 401) throw new Error('resolver rejected the token — check Offline settings');
+    if (r.status === 429) throw new Error('resolver rate limit hit — try later');
     if (!r.ok) throw new Error('resolver ' + r.status);
     let last = -1;
     for (let i = 0; i < 320; i++) {                    // up to ~8 min
       await new Promise(res => setTimeout(res, 1500));
       let st;
-      try { st = await (await fetch(`${base}/api/status/${id}?t=${token}`)).json(); } catch (e) { continue; }
+      try { st = await (await fetch(`${base}/api/status/${id}`, { headers: { 'x-token': token } })).json(); } catch (e) { continue; }
       if (st.percent !== last) { last = st.percent; onPct && onPct(Math.min(60, (st.percent || 0) * 0.6)); }
       if (st.state === 'ready') break;
       if (st.state === 'error') throw new Error(st.error || 'resolver failed');
       if (i === 319) throw new Error('resolver timeout');
     }
     // fetch bytes → OPFS with progress (60→100%)
-    const audio = await fetch(`${base}/audio/${id}.m4a?t=${token}`);
+    const audio = await fetch(`${base}/audio/${id}.m4a`, { headers: { 'x-token': token } });
     if (!audio.ok) throw new Error('audio fetch ' + audio.status);
     const total = +(audio.headers.get('content-length') || 0);
     let blob;
@@ -232,8 +235,8 @@ const Offline = (() => {
     const report = p => { job.percent = p; emit(); onPct && onPct(job); };
     try {
       let out = null, tier = '';
-      const haveServer = !!(LS.get('lt.extractor', '') || DEFAULT_ENDPOINT);
-      if (haveServer) {
+      const ep = endpoint();
+      if (ep.base && ep.token) {
         try { job.phase = 'resolving (server)'; emit(); out = await serverSave(id, report); tier = 'server'; }
         catch (e) { log3('server tier failed: ' + e.message); }
       }
