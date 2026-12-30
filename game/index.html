@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="description" content="Jugger Arena — a serverless HTML5 web game: Roblox-style blocky 5v5 skull-ball sport, no servers, web3-ready.">
+<title>Jugger Arena — serverless HTML5 skull-ball</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='%23c25a2e'/><circle cx='6' cy='7' r='1.4' fill='%23111'/><circle cx='10' cy='7' r='1.4' fill='%23111'/><rect x='5.5' y='10' width='5' height='2' rx='1' fill='%23111'/></svg>">
+<style>
+  :root {
+    --rust: #c25a2e; --steel: #3f7fae; --bone: #d8cfc0;
+    --ink: #17120d; --panel: rgba(22, 16, 12, 0.88);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #14100c; }
+  body { font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: var(--bone); }
+  #app { position: fixed; inset: 0; }
+  #app canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+  .score-wrap {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: stretch; gap: 0;
+    font-family: Impact, "Arial Black", sans-serif;
+  }
+  .score-team { font-size: 34px; padding: 2px 18px 0; min-width: 64px; text-align: center; }
+  .score-team.a { background: linear-gradient(180deg, rgba(194,90,46,.85), rgba(194,90,46,.55)); color: #fff; border-radius: 8px 0 0 8px; }
+  .score-team.b { background: linear-gradient(180deg, rgba(63,127,174,.85), rgba(63,127,174,.55)); color: #fff; border-radius: 0 8px 8px 0; }
+  .score-mid { font-size: 22px; padding: 8px 10px 0; background: rgba(0,0,0,.55); color: #9c9285; }
+  .score-label { font-size: 10px; letter-spacing: 2px; font-family: inherit; opacity: .8; }
+
+  #stonesBox {
+    position: absolute; top: 14px; right: 16px; text-align: right;
+    background: var(--panel); padding: 8px 14px; border: 1px solid #4a3a2c; border-radius: 8px;
+  }
+  #stones { font-family: Impact, "Arial Black", sans-serif; font-size: 30px; color: var(--bone); line-height: 1; }
+  #stones.low { color: #e0503c; }
+  #stonesBox .lbl { font-size: 10px; letter-spacing: 2px; color: #8f8577; }
+  #status { position: absolute; top: 72px; right: 16px; font-size: 11px; letter-spacing: 1px; color: #b9ad9c; text-align: right; max-width: 240px; }
+
+  #controls {
+    position: absolute; left: 16px; bottom: 14px; font-size: 11.5px; color: #a99d8b;
+    background: var(--panel); padding: 8px 12px; border: 1px solid #4a3a2c; border-radius: 8px; line-height: 1.7;
+  }
+  #controls b { color: var(--bone); }
+  #footer { position: absolute; right: 16px; bottom: 12px; font-size: 10px; color: #6d6355; letter-spacing: 1px; }
+
+  #roleTag {
+    position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
+    font-size: 12px; letter-spacing: 3px; color: #c9bda9; background: rgba(0,0,0,.45);
+    padding: 4px 14px; border-radius: 20px; opacity: 0; transition: opacity .4s;
+  }
+  #carryTag {
+    position: absolute; left: 50%; top: 86px; transform: translateX(-50%);
+    font-family: Impact, "Arial Black", sans-serif; font-size: 15px; letter-spacing: 4px;
+    color: #ffd23c; opacity: 0; transition: opacity .25s; text-shadow: 0 0 12px rgba(255,210,60,.6);
+  }
+
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .3s;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(160,30,20,.55) 100%);
+  }
+  #stunTxt {
+    position: absolute; left: 50%; top: 58%; transform: translateX(-50%);
+    font-family: Impact, "Arial Black", sans-serif; font-size: 26px; letter-spacing: 4px; color: #ff5a45;
+    opacity: 0; transition: opacity .3s; text-shadow: 0 2px 8px #000;
+  }
+
+  /* ---------- Overlays ---------- */
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(10,7,5,.25), rgba(10,7,5,.78));
+    z-index: 10;
+  }
+  .overlay.hidden { display: none; }
+  .card {
+    background: var(--panel); border: 3px solid var(--rust); border-radius: 14px;
+    padding: 34px 44px; max-width: 620px; text-align: center;
+    box-shadow: 0 24px 80px rgba(0,0,0,.7), inset 0 0 60px rgba(194,90,46,.08);
+  }
+  .card h1 {
+    font-family: Impact, "Arial Black", sans-serif; font-size: 54px; letter-spacing: 6px;
+    color: var(--bone); text-shadow: 0 3px 0 #000, 0 0 30px rgba(194,90,46,.55);
+  }
+  .card h1 .hot { color: var(--rust); }
+  .card .tag { font-size: 12px; letter-spacing: 3px; color: #a5988a; margin: 6px 0 20px; }
+  .rolecard {
+    border: 1px solid #5a4632; border-radius: 10px; padding: 12px 16px; margin: 0 0 16px;
+    background: rgba(0,0,0,.35); font-size: 13.5px; line-height: 1.65; color: #cfc4b2;
+  }
+  .rolecard b { color: var(--bone); }
+  .rolecard .qwik { color: #ffd23c; font-weight: 700; letter-spacing: 1px; }
+  .btn {
+    pointer-events: auto; cursor: pointer; border: none; border-radius: 10px;
+    font-family: Impact, "Arial Black", sans-serif; font-size: 20px; letter-spacing: 3px;
+    padding: 12px 34px; color: #fff; background: linear-gradient(180deg, #d96b39, #a34422);
+    box-shadow: 0 6px 0 #6e2d15, 0 10px 24px rgba(0,0,0,.5); transition: transform .08s, box-shadow .08s;
+  }
+  .btn:hover { transform: translateY(-2px); box-shadow: 0 8px 0 #6e2d15, 0 14px 28px rgba(0,0,0,.55); }
+  .btn:active { transform: translateY(2px); box-shadow: 0 3px 0 #6e2d15; }
+  .keys { font-size: 11.5px; color: #8f8577; line-height: 1.9; }
+  .keys b { color: #c9bda9; }
+
+  #countdown {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    pointer-events: none; z-index: 9;
+  }
+  #countdown.hidden { display: none; }
+  #cdNum {
+    font-family: Impact, "Arial Black", sans-serif; font-size: 150px; color: var(--bone);
+    text-shadow: 0 0 40px rgba(194,90,46,.8), 0 6px 0 #000; opacity: .95;
+  }
+  #cdSub { position: absolute; margin-top: 200px; font-size: 13px; letter-spacing: 4px; color: #b9ad9c; }
+
+  #banner {
+    position: fixed; left: 0; right: 0; top: 34%; text-align: center; pointer-events: none; z-index: 9;
+    opacity: 0; transition: opacity .35s;
+  }
+  #banner.show { opacity: 1; }
+  #bannerText {
+    font-family: Impact, "Arial Black", sans-serif; font-size: 58px; letter-spacing: 5px;
+    color: var(--bone); text-shadow: 0 4px 0 #000, 0 0 40px rgba(0,0,0,.9);
+  }
+  #bannerText.a { color: #ff9a63; } #bannerText.b { color: #7fb6e8; }
+  #bannerSub { font-size: 14px; letter-spacing: 3px; color: #b9ad9c; margin-top: 6px; }
+
+  #errbar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 99;
+    background: #7a1010; color: #ffd; font: 12px/1.5 monospace; padding: 6px 12px; display: none;
+    white-space: pre-wrap; word-break: break-all;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div class="score-wrap">
+    <div class="score-team a"><span id="scoreA">0</span><div class="score-label">RUST</div></div>
+    <div class="score-mid">— <span id="roundNo">R1</span> —</div>
+    <div class="score-team b"><span id="scoreB">0</span><div class="score-label">STEEL</div></div>
+  </div>
+  <div id="stonesBox"><div id="stones">60</div><div class="lbl">STONES LEFT</div></div>
+  <div id="status">press START</div>
+  <div id="controls"><b>WASD</b> move &nbsp;·&nbsp; <b>SHIFT</b> sprint &nbsp;·&nbsp; <b>drag</b> orbit &nbsp;·&nbsp; <b>wheel</b> zoom</div>
+  <div id="roleTag">YOU ARE THE QWIK</div>
+  <div id="carryTag">◆ CARRYING THE SKULL — RUN FOR THE MAL ◆</div>
+  <div id="footer">jugger-arena · serverless html5 · no servers, no trackers · P2P + web3 in roadmap</div>
+  <div id="stunTxt">STUNNED</div>
+</div>
+<div id="vignette"></div>
+
+<div id="countdown" class="hidden"><div id="cdNum">3</div><div id="cdSub">ROUND BEGINS — RUSH THE SKULL</div></div>
+<div id="banner"><div id="bannerText"></div><div id="bannerSub"></div></div>
+
+<div id="titleOv" class="overlay">
+  <div class="card">
+    <h1>JUGGER <span class="hot">ARENA</span></h1>
+    <div class="tag">A POST-APOCALYPTIC SKULL-BALL SPORT · 5v5 · FIRST TO 5 POINTS</div>
+    <div class="rolecard">
+      You are the <span class="qwik">QWIK</span> — unarmed, but the fastest on the field and the
+      <b>only one allowed to carry the skull</b>.<br>
+      Your 4 enforcers (3 spars + 1 chain goalie) clear the path. The enemy qwik wants the
+      skull too. Get it to the <b>glowing mal</b> at the far end. Get tagged → you drop it and kneel 5 seconds.
+    </div>
+    <button id="startBtn" class="btn">▶ START MATCH</button>
+    <div class="keys" style="margin-top:16px">
+      <b>WASD / arrows</b> move · <b>Shift</b> sprint · <b>mouse drag</b> orbit camera · <b>wheel</b> zoom<br>
+      matches the real sport <b>Jugger</b> (from “The Salute of the Jugger”, 1989)
+    </div>
+  </div>
+</div>
+
+<div id="overOv" class="overlay hidden">
+  <div class="card">
+    <h1 id="winnerTxt">RUST WINS</h1>
+    <div class="tag" id="finalScore">5 — 3</div>
+    <button id="againBtn" class="btn">↻ PLAY AGAIN</button>
+  </div>
+</div>
+
+<div id="errbar"></div>
+
+<script>
+// capture-phase error trap: module/resource load errors don't bubble,
+// so window-level capture is the only way to surface them in the UI
+window.addEventListener('error', function (e) {
+  var bar = document.getElementById('errbar');
+  if (!bar) return;
+  var msg = e.target && e.target.tagName
+    ? '✖ failed to load: ' + (e.target.src || e.target.href || e.target.tagName)
+    : '✖ ' + (e.message || 'error') + ' @' + (e.filename || '').split('/').pop() + ':' + (e.lineno || 0);
+  bar.style.display = 'block';
+  bar.textContent = (bar.textContent ? bar.textContent + ' | ' : '') + msg;
+}, true);
+</script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
