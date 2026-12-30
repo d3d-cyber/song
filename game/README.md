@@ -49,6 +49,11 @@ public-deploy-security skill. Never commit `RESEARCH.md` — it stays private.)
 *P0 build, verified end-to-end in a real browser: boot → countdown → live match →
 bot melee → skull pickup → stun & drop → scoring → match flow.*
 
+![P1 online match — live over P2P on GitHub Pages](docs/screenshot-p1-online.png)
+
+*P1: an online host-vs-client match running from the public GitHub Pages URL —
+two browsers, zero servers, Trystero WebRTC + Nostr signaling.*
+
 ## 🏟 The rules (Jugger, simplified for the arena)
 
 - Two teams of **5**: one **QWIK** (unarmed runner — the only player allowed to touch the
