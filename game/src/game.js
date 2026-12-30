@@ -4,11 +4,12 @@
 import * as THREE from 'three';
 import { CFG } from './config.js';
 import { makeSkullRing } from './avatars.js';
+import { stepEntityMovement } from './player.js';
 
 const TEAM_NAME = { A: 'RUST', B: 'STEEL' };
 
 export class Game {
-  constructor(scene, sfx, hud, arena, playerCtl, playerEntity) {
+  constructor(scene, sfx, hud, arena, playerCtl, playerEntity, hooks = {}) {
     this.scene = scene;
     this.sfx = sfx;
     this.hud = hud;               // DOM refs
@@ -17,6 +18,7 @@ export class Game {
     this.playerCtl = playerCtl;
     this.player = playerEntity;
     this.entities = [playerEntity];
+    this.hooks = hooks;           // P1: {onBanner, onStatus, onEvent, onRemoteSwap}
 
     this.state = 'title';         // title | countdown | live | point | roundend | over
     this.stateT = 0;
@@ -142,10 +144,22 @@ export class Game {
         e.stunT -= dt;
         e.vel.set(0, 0, 0);
         e.speed = 0;
-        if (e.kind === 'player' && this.playerCtl.vel) { this.playerCtl.vel.x = 0; this.playerCtl.vel.z = 0; }
         if (e.stunT <= 0) e.avatar.setStunned(false);
       } else if (e.kind === 'player') {
         this.playerCtl.update(dt, e, this);
+      } else if (e.kind === 'remote') {
+        // remote human (P1): world-space input from the client, same kinematics
+        const r = e.remote;
+        const stale = performance.now() - (r.t || 0) > 3000;
+        stepEntityMovement(
+          e,
+          stale ? 0 : r.mx,
+          stale ? 0 : r.mz,
+          !stale && r.sprint,
+          dt,
+          CFG.player.walk,
+          CFG.player.sprint
+        );
       } else {
         e.ai.update(dt, this);
       }
@@ -207,6 +221,23 @@ export class Game {
     if (best) this.stunEntity(best, W.stun);
   }
 
+  // P1: hand an entity to a remote human (on) or back to bot AI (off)
+  setRemoteControl(idx, on) {
+    const e = this.entities[idx];
+    if (!e) return;
+    if (on) {
+      e.kind = 'remote';
+      e._aiCtor = e.ai ? Object.getPrototypeOf(e.ai).constructor : e._aiCtor;
+      e.ai = null;
+      e.remote = { mx: 0, mz: 0, sprint: false, t: 0 };
+    } else {
+      e.kind = 'bot';
+      e.remote = null;
+      if (!e.ai) e.ai = new e._aiCtor(e);
+    }
+    this.hooks.onRemoteSwap?.(idx, on);
+  }
+
   stunEntity(t, sec) {
     t.stunT = sec;
     t.avatar.setStunned(true);
@@ -233,6 +264,7 @@ export class Game {
     this.banner(`POINT — ${TEAM_NAME[team]}`, `score ${this.score.A} — ${this.score.B}`, team.toLowerCase());
     this.setState('point', 2.8);
     this.status(team === 'A' ? 'NICE JUG!' : 'THEY SCORED — RESET AND RUSH');
+    this.hooks.onEvent?.('point', { team, scoreA: this.score.A, scoreB: this.score.B });
   }
 
   matchOver() {
@@ -244,6 +276,7 @@ export class Game {
     this.sfx.fanfare(winner === 'A');
     this.setState('over', 0);
     this.status('match over');
+    this.hooks.onEvent?.('over', { winner, scoreA: this.score.A, scoreB: this.score.B, rounds: this.round });
   }
 
   // ------------------------------------------------------------------
@@ -306,6 +339,7 @@ export class Game {
     if (s !== this.lastStatus) {
       this.lastStatus = s;
       this.hud.status.textContent = s;
+      this.hooks.onStatus?.(s);
     }
   }
 
@@ -316,5 +350,6 @@ export class Game {
     this.hud.banner.classList.add('show');
     clearTimeout(this._bt);
     this._bt = setTimeout(() => this.hud.banner.classList.remove('show'), 2200);
+    this.hooks.onBanner?.(text, sub, teamClass);
   }
 }

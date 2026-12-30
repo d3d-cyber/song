@@ -130,6 +130,19 @@
     background: #7a1010; color: #ffd; font: 12px/1.5 monospace; padding: 6px 12px; display: none;
     white-space: pre-wrap; word-break: break-all;
   }
+  .joinrow { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+  .joinrow input {
+    width: 130px; text-align: center; font-family: Impact, "Arial Black", sans-serif;
+    font-size: 26px; letter-spacing: 8px; text-transform: uppercase; color: var(--bone);
+    background: rgba(0,0,0,.5); border: 2px solid #5a4632; border-radius: 10px; padding: 6px 4px;
+    outline: none;
+  }
+  .joinrow input:focus { border-color: var(--rust); }
+  #netMsg { min-height: 18px; margin-top: 10px; color: #ffb28a; }
+  .code {
+    font-family: Impact, "Arial Black", sans-serif; font-size: 58px; letter-spacing: 14px;
+    color: var(--accent); text-shadow: 0 0 24px rgba(255,210,60,.45), 0 4px 0 #000; margin: 8px 0;
+  }
 </style>
 </head>
 <body>
@@ -164,11 +177,29 @@
       Your 4 enforcers (3 spars + 1 chain goalie) clear the path. The enemy qwik wants the
       skull too. Get it to the <b>glowing mal</b> at the far end. Get tagged → you drop it and kneel 5 seconds.
     </div>
-    <button id="startBtn" class="btn">▶ START MATCH</button>
-    <div class="keys" style="margin-top:16px">
+    <button id="practiceBtn" class="btn">▶ PRACTICE VS BOTS</button>
+    <button id="hostBtn" class="btn" style="background:linear-gradient(180deg,#c8973b,#8f6420);box-shadow:0 6px 0 #5e4114,0 10px 24px rgba(0,0,0,.5)">👑 HOST ONLINE MATCH</button>
+    <div class="joinrow">
+      <input id="joinCode" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false">
+      <button id="joinBtn" class="btn" style="background:linear-gradient(180deg,#5a8f52,#3c642f);box-shadow:0 6px 0 #27451d,0 10px 24px rgba(0,0,0,.5)">🔗 JOIN</button>
+    </div>
+    <div id="netMsg" class="keys"></div>
+    <div class="keys" style="margin-top:14px">
       <b>WASD / arrows</b> move · <b>Shift</b> sprint · <b>mouse drag</b> orbit camera · <b>wheel</b> zoom<br>
+      online match = direct browser-to-browser (P2P, no server) — share the 5-letter code<br>
       matches the real sport <b>Jugger</b> (from “The Salute of the Jugger”, 1989)
     </div>
+  </div>
+</div>
+
+<div id="lobbyOv" class="overlay hidden">
+  <div class="card">
+    <h1 style="font-size:34px">MATCH CODE</h1>
+    <div id="lobbyCode" class="code">—</div>
+    <div class="tag">share it — your friend enters it on their Jugger Arena title screen</div>
+    <div class="rolecard" id="lobbyStatus">waiting for players…</div>
+    <button id="lobbyStart" class="btn">▶ START MATCH</button>
+    <div class="keys" style="margin-top:10px">the host can start now — late joiners take over the enemy QWIK mid-match</div>
   </div>
 </div>
 
@@ -196,7 +227,7 @@ window.addEventListener('error', function (e) {
 }, true);
 </script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js" } }
+{ "imports": { "three": "./vendor/three.module.js", "trystero": "./vendor/trystero.mjs" } }
 </script>
 <script type="module" src="./src/main.js"></script>
 </body>

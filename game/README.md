@@ -26,6 +26,22 @@ No build step, no npm — it's a plain static site (ES modules + import map).
 encrypted music player — same deploy-key flow, zero new credentials). Development
 source of truth: this folder + the `jugger-arena` DriveHub mirror.*
 
+### Deploying updates
+
+The live copy is `game/` in `d3d-cyber/song` (pushed from server C, whose
+`~/.ssh/id_ed25519_musicapp` deploy key has write access). To ship a change:
+
+```bash
+# on D: stage the public files and copy to C
+rsync -a index.html README.md LICENSE ~/jugger-stage/ && rsync -a src vendor docs ~/jugger-stage/
+scp -r ~/jugger-stage browsebox-c:~/jugger-stage
+# on C: update the deployed copy and let the auto-sync push it
+ssh browsebox-c 'rm -rf ~/musicapp/site/game && cp -r ~/jugger-stage ~/musicapp/site/game && bash ~/musicapp/curator/sync.sh'
+```
+
+(Pre-push secret scan on the staged diff is mandatory — see the fleet's
+public-deploy-security skill. Never commit `RESEARCH.md` — it stays private.)
+
 ![title screen](docs/screenshot-title.png)
 
 ![live match — you are the qwik carrying the skull](docs/screenshot-live.png)
@@ -60,8 +76,8 @@ will hunt you the moment you pick up the skull. Juke, sprint, score.
 | Layer | Choice | Repo |
 |---|---|---|
 | 3D engine | three.js (vendored, MIT) | [mrdoob/three.js](https://github.com/mrdoob/three.js) |
-| Physics | custom kinematics in P0 → Rapier WASM in P1 | [dimforge/rapier](https://github.com/dimforge/rapier) |
-| Multiplayer (P1) | Trystero — serverless P2P WebRTC | [dmotz/trystero](https://github.com/dmotz/trystero) |
+| Multiplayer | **Trystero 0.27 (vendored, MIT — byte-identical rebuild from npm)** | [dmotz/trystero](https://github.com/dmotz/trystero) |
+| Physics | custom kinematics in P0 → Rapier WASM later | [dimforge/rapier](https://github.com/dimforge/rapier) |
 | Identity (P2) | wallet + Sign-In-with-Ethereum | [spruceid/siwe](https://github.com/spruceid/siwe), [wevm/viem](https://github.com/wevm/viem) |
 | Contracts (P2/P3) | Foundry + OpenZeppelin on an L2 | [foundry-rs/foundry](https://github.com/foundry-rs/foundry) |
 | Assets (P3) | IPFS (Helia) + Blockbench for UGC | [ipfs/helia](https://github.com/ipfs/helia), [JannisX11/blockbench](https://github.com/JannisX11/blockbench) |
@@ -90,31 +106,57 @@ signaling) — never a server we run, but also no SLA. Details in `docs/STACK.md
 
 ## 🗺 Roadmap
 
-- **P0 (this build)** — solo match vs bots: full rules, stone clock, 5v5 blocky mayhem.
-- **P1** — Trystero P2P: join by match code, host-authoritative netcode, voice chat
-  (`src/net.js` has the full design).
+- **P0** — solo match vs bots: full rules, stone clock, 5v5 blocky mayhem. ✅
+- **P1 (this build)** — **online 1v1 over serverless P2P** ✅
+  - Host clicks **HOST ONLINE MATCH** → share the 5-letter code → friend clicks **JOIN**
+  - Trystero rooms (Nostr signaling, direct end-to-end-encrypted WebRTC — no servers)
+  - host-authoritative netcode: 20 Hz inputs ↑, 15 Hz binary snapshots ↓ (204 bytes)
+  - client-side prediction + reconciliation for your own qwik, snapshot interpolation
+    for everyone else, local SFX from state deltas
+  - the joining player takes the enemy QWIK — even mid-match (bot AI resumes if they
+    leave). Verified end-to-end in two real browsers: connection, both movement
+    directions, scoring, banners, round resets.
 - **P2** — web3 identity: wallet connect, SIWE-signed peer identity, on-chain lobby +
   leaderboard on an L2 testnet.
 - **P3** — economy/UGC: ERC-721 avatar skins with IPFS metadata, Seaport trading,
   Blockbench part packs loadable by content hash.
-- **P4** — mobile touch controls (nipplejs), gamepad, WebXR spectating.
+- **P4** — mobile touch controls (nipplejs), gamepad, WebXR spectating, voice chat
+  (Trystero streams).
+
+### P2P trust model (honest limits)
+
+The host's browser is the authority and *could* cheat (DevTools gives you a million
+points). Fine for friendly matches; P2 adds SIWE-signed peer identities and
+multi-signed match results. WebRTC hole-punching fails for ~10–15% of peer pairs
+behind hard NATs — on a failed join, just re-host (new code, new peer path).
+
+### Testing two players on one machine
+
+Two *different browser profiles* (or a Private window) — same-profile tabs share one
+Trystero identity. On this dev box both windows need to be visible or the occluded
+one throttles rAF.
 
 ## 📁 Project layout
 
 ```
-index.html          entry + HUD + import map (no build step)
-src/main.js         bootstrap, squads, loop
-src/config.js       every tunable rule parameter
-src/arena.js        procedural post-apoc arena + the skull
-src/avatars.js      blocky R6-style avatars + procedural animation
-src/player.js       input + third-person orbit camera
-src/bots.js         bot AI (enforcers, chain goalies, enemy qwik)
-src/game.js         rules engine: state machine, stone clock, scoring
-src/audio.js        WebAudio synthesis (drum, hits, horn, crowd)
-src/net.js          P2P design stub for P1
-vendor/             three.js (vendored, MIT)
-docs/STACK.md       full research: stack, architecture, risks
+index.html            entry + HUD + import map (no build step)
+src/main.js           bootstrap, modes (practice / host / client), loop
+src/config.js         every tunable rule parameter
+src/arena.js          procedural post-apoc arena + the skull
+src/avatars.js        blocky R6-style avatars + procedural animation
+src/player.js         input, shared movement kinematics, orbit camera
+src/bots.js           bot AI (enforcers, chain goalies, enemy qwik)
+src/game.js           rules engine: state machine, stone clock, scoring, hooks
+src/client-game.js    P1 client: snapshot interp + prediction + local SFX
+src/net.js            P1 netcode: Trystero host/client sessions
+src/protocol.js       wire format: binary snapshots, inputs, match codes
+src/audio.js          WebAudio synthesis (drum, hits, horn, crowd)
+vendor/               three.js + trystero (vendored, MIT, provenance-checked)
+docs/STACK.md         full research: stack, architecture, risks
 ```
+
+**Rebuilding the vendored Trystero bundle** (after a version bump):
+`mkdir .build && cd .build && npm init -y && npm i trystero@X esbuild && echo "export * from 'trystero'" > entry.mjs && npx esbuild entry.mjs --bundle --format=esm --outfile=../vendor/trystero.mjs`
 
 ## 📄 License
 

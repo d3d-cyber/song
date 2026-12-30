@@ -1,8 +1,43 @@
 // Jugger Arena — player controller: WASD movement (camera-relative),
 // sprint, mouse-drag orbit camera. The player is the team A QWIK: unarmed,
 // fastest, the only one who may carry the skull (per the sport's rules).
+//
+// stepEntityMovement() is the single shared kinematics function used by:
+//   · the host's local player (this controller)
+//   · the host's remote-controlled entity (client input, src/net.js)
+//   · the client's local prediction of its own qwik (src/client-game.js)
 import { CFG } from './config.js';
 import { clampToField } from './arena.js';
+
+// shared: accelerate an entity toward a world-space direction, clamp to the
+// field, face the movement. dirX/dirZ need not be normalized.
+export function stepEntityMovement(entity, dirX, dirZ, sprint, dt, walkSpd, sprintSpd) {
+  const len = Math.hypot(dirX, dirZ);
+  const maxSpd = sprint ? sprintSpd : walkSpd;
+  const tx = len > 0 ? (dirX / len) * maxSpd : 0;
+  const tz = len > 0 ? (dirZ / len) * maxSpd : 0;
+
+  const k = Math.min(1, dt * 5);
+  entity.vel.x += (tx - entity.vel.x) * k;
+  entity.vel.z += (tz - entity.vel.z) * k;
+  if (len === 0) {
+    const damp = Math.max(0, 1 - dt * 8);
+    entity.vel.x *= damp; entity.vel.z *= damp;
+  }
+
+  entity.pos.x += entity.vel.x * dt;
+  entity.pos.z += entity.vel.z * dt;
+  clampToField(entity.pos);
+  entity.speed = Math.hypot(entity.vel.x, entity.vel.z);
+
+  if (entity.speed > 0.4) {
+    const want = Math.atan2(entity.vel.x, entity.vel.z);
+    let d = want - entity.yaw;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    entity.yaw += d * Math.min(1, dt * 10);
+  }
+}
 
 const _fwd = { x: 0, z: 1 };
 
@@ -15,7 +50,6 @@ export class PlayerController {
     this.camPitch = CFG.cam.pitch;
     this.camDist = CFG.cam.dist;
     this.dragging = false;
-    this.vel = { x: 0, z: 0 };
 
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -42,46 +76,31 @@ export class PlayerController {
     }, { passive: false });
   }
 
-  // move entity by input; only called while live and not stunned
-  update(dt, entity, game) {
+  // raw key state → world-space direction (camera-relative), + sprint flag
+  getInputDir() {
     let ix = 0, iz = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) iz += 1;
     if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) iz -= 1;
     if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) ix -= 1;
     if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) ix += 1;
     const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const maxSpd = sprint ? CFG.player.sprint : CFG.player.walk;
-
-    // camera-relative direction
+    let mx = 0, mz = 0;
     const len = Math.hypot(ix, iz);
-    let tx = 0, tz = 0;
     if (len > 0) {
       _fwd.x = Math.sin(this.camYaw); _fwd.z = Math.cos(this.camYaw);
       const rightX = _fwd.z, rightZ = -_fwd.x;
-      tx = (_fwd.x * iz + rightX * ix) / len;
-      tz = (_fwd.z * iz + rightZ * ix) / len;
+      mx = (_fwd.x * iz + rightX * ix) / len;
+      mz = (_fwd.z * iz + rightZ * ix) / len;
     }
+    return { mx, mz, sprint };
+  }
 
-    // accelerate / decelerate
-    const k = Math.min(1, dt * 5);
-    this.vel.x += (tx * maxSpd - this.vel.x) * k;
-    this.vel.z += (tz * maxSpd - this.vel.z) * k;
-
-    entity.pos.x += this.vel.x * dt;
-    entity.pos.z += this.vel.z * dt;
-    clampToField(entity.pos);
-    entity.vel.set(this.vel.x, 0, this.vel.z);
-    entity.speed = Math.hypot(this.vel.x, this.vel.z);
-
-    // face movement direction
-    if (entity.speed > 0.4) {
-      const want = Math.atan2(this.vel.x, this.vel.z);
-      let d = want - this.yaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      this.yaw += d * Math.min(1, dt * 10);
-    }
-    entity.yaw = this.yaw;
+  // move the host's local player entity by input (only called while live, not stunned)
+  update(dt, entity, game) {
+    const { mx, mz, sprint } = this.getInputDir();
+    stepEntityMovement(entity, mx, mz, sprint, dt, CFG.player.walk, CFG.player.sprint);
+    entity.yaw = entity.yaw; // (already faced by stepEntityMovement)
+    this.yaw = entity.yaw;
   }
 
   // cinematic slow orbit for the title screen (called from main loop)
